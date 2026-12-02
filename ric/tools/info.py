@@ -6,7 +6,7 @@ import argparse
 import json
 import sys
 
-from ..recovery import STATUS_NAMES, recover
+from ..pipeline import STATUS_NAMES, recover
 
 
 def main(argv=None) -> int:

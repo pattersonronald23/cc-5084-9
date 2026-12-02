@@ -9,8 +9,8 @@ import json
 import sys
 
 from ..imaging import apply_placeholder, write_ppm
+from ..pipeline import STATUS_NAMES, recover
 from ..quality import coverage
-from ..recovery import STATUS_NAMES, recover
 
 
 def main(argv=None) -> int:

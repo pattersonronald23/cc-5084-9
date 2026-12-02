@@ -2,16 +2,20 @@
 
 流程: 打开容器 → (可选)加载参考图 → 选择块并注入损伤 → 执行局部恢复
 → 查看有效图像与损坏标记 → 统计只覆盖有效像素。
+
+恢复走分层管线 ric.pipeline(解析/政策/依赖/重建/装配), 会话同时保留
+兼容形状的 ``result``(RecoveryResult) 与完整 ``report``(各层类型化输出
+与分层诊断), 供窗口标出有效图像与损坏标记相关异常。
 """
 from dataclasses import dataclass
 
 from . import format as fmt
-from .container import scan
 from .corrupt import Injector
 from .imaging import apply_placeholder, write_ppm
 from .limits import DEFAULT_LIMITS, Limits
+from .pipeline import STATUS_NAMES, run_pipeline
+from .pipeline.parse_layer import parse_container
 from .quality import coverage, psnr
-from .recovery import STATUS_NAMES, recover
 
 
 class SessionError(Exception):
@@ -36,13 +40,15 @@ class DamageSession:
         self._ref_size = None
         self.selected: int | None = None
         self.result = None
+        self.report = None
         self.dirty = False
-        # 打开即做一次完整恢复; 完全无损时其解码结果可作为参考
-        base = recover(original, limits)
-        if base.counts.get("ok", 0) == base.tiles_x * base.tiles_y:
-            self._ref_pixels = bytes(base.pixels)
-            self._ref_size = (base.width, base.height)
-        self._scan = scan(original, limits)
+        # 打开即做一次完整管线恢复; 完全无损时其解码结果可作为参考
+        base = run_pipeline(original, limits)
+        base_res = base.result
+        if base_res.counts.get("ok", 0) == base_res.tiles_x * base_res.tiles_y:
+            self._ref_pixels = bytes(base_res.pixels)
+            self._ref_size = (base_res.width, base_res.height)
+        self._parsed = parse_container(original, limits)
 
     @classmethod
     def open(cls, path: str, limits: Limits = DEFAULT_LIMITS) -> "DamageSession":
@@ -52,17 +58,24 @@ class DamageSession:
     # ---- 信息 ----
     @property
     def header(self) -> fmt.FileHeader:
-        return self._scan.header
+        return self._parsed.header
 
     def block_rows(self):
         """供界面列表展示: (id, 类型, tx, ty, dep, 通过校验)。"""
         rows = []
-        for b in self._scan.blocks:
+        for b in self._parsed.evidence:
             h = b.hdr
             rows.append((h.block_id, fmt.TYPE_NAMES.get(h.btype, "?"),
                          h.tile_x, h.tile_y,
-                         None if h.dep_id == fmt.DEP_NONE else h.dep_id, b.ok))
+                         None if h.dep_id == fmt.DEP_NONE else h.dep_id,
+                         b.verified))
         return rows
+
+    def diagnostics(self):
+        """最近一次管线运行的分层诊断: [(层, 影响面, 消息), ...]。"""
+        if self.report is None:
+            return []
+        return self.report.diagnostics()
 
     def load_reference_ppm(self, path: str) -> None:
         from .imaging import read_ppm
@@ -103,16 +116,20 @@ class DamageSession:
             raise SessionError(f"未知损伤操作: {op}")
         self._damaged = inj.bytes()
         self.dirty = True
+        self.result = None
+        self.report = None
         return rep
 
     def reset(self) -> None:
         self._damaged = self._original
         self.dirty = False
         self.result = None
+        self.report = None
 
-    # ---- 局部恢复 ----
+    # ---- 局部恢复(走分层管线) ----
     def recover(self):
-        self.result = recover(self._damaged, self._limits)
+        self.report = run_pipeline(self._damaged, self._limits)
+        self.result = self.report.result
         return self.result
 
     def status_name(self, code: str) -> str:

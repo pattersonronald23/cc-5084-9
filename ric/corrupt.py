@@ -4,7 +4,7 @@
 Injector 针对单次操作设计: 组合多种损伤时, 对上次输出重新构造 Injector。
 """
 from . import format as fmt
-from .container import scan
+from .pipeline.parse_layer import parse_container
 
 
 class InjectError(Exception):
@@ -14,8 +14,8 @@ class InjectError(Exception):
 class Injector:
     def __init__(self, data: bytes):
         self.data = bytearray(data)
-        self.rep = scan(bytes(self.data))
-        self._ok = {b.hdr.block_id: b for b in self.rep.ok_blocks()}
+        self.rep = parse_container(bytes(self.data))
+        self._ok = {b.block_id: b for b in self.rep.evidence if b.verified}
 
     def _tile_block(self, block_id: int):
         rec = self._ok.get(block_id)
@@ -96,11 +96,11 @@ class Injector:
 
     def damage_restart(self, k: int = 0) -> dict:
         """污染第 k 个重启(锚)块的负载。"""
-        anchors = [b for b in self.rep.ok_blocks()
-                   if b.hdr.btype == fmt.TYPE_ANCHOR]
+        anchors = [b for b in self.rep.evidence
+                   if b.verified and b.hdr.btype == fmt.TYPE_ANCHOR]
         if not anchors or k >= len(anchors):
             raise InjectError("没有可用的重启块")
-        return self.trash_block(anchors[k].hdr.block_id)
+        return self.trash_block(anchors[k].block_id)
 
     def bytes(self) -> bytes:
         return bytes(self.data)

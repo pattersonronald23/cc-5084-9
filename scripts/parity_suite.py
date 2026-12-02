@@ -26,11 +26,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from helpers import H as SMALL_H  # noqa: E402
 from helpers import TILE as SMALL_TILE  # noqa: E402
-from helpers import TILE_COUNT as SMALL_TILE_COUNT  # noqa: E402
 from helpers import TILES_X as SMALL_TX  # noqa: E402
-from helpers import W as SMALL_W  # noqa: E402
 from helpers import fixture as small_fixture  # noqa: E402
 
 from ric import format as fmt  # noqa: E402
@@ -277,7 +274,7 @@ def fixed_cases():
     return cases
 
 
-def capture():
+def capture(verbose: bool = True):
     snapshots = []
     for name, data, limits, reference, note in fixed_cases():
         try:
@@ -287,14 +284,15 @@ def capture():
             snap = {"name": name, "note": note, "error":
                     f"{type(exc).__name__}: {exc}"}
         snapshots.append(snap)
-        if snap.get("error"):
-            print(f"  [ERROR] {name}: {snap['error']}")
-        else:
-            rp = snap.get("reference_pointwise")
-            rp_txt = "" if rp is None else (
-                f" ref={'MATCH' if rp['all_match'] else 'MISMATCH'}"
-                f"({rp['mismatches']}px)")
-            print(f"  {name:<28} {snap['counts']}{rp_txt}")
+        if verbose:
+            if snap.get("error"):
+                print(f"  [ERROR] {name}: {snap['error']}")
+            else:
+                rp = snap.get("reference_pointwise")
+                rp_txt = "" if rp is None else (
+                    f" ref={'MATCH' if rp['all_match'] else 'MISMATCH'}"
+                    f"({rp['mismatches']}px)")
+                print(f"  {name:<28} {snap['counts']}{rp_txt}")
     return {"suite": "ric-fixed-damage-parity", "case_count": len(snapshots),
             "cases": snapshots}
 

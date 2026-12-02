@@ -18,8 +18,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from ric.container import build_file
 from ric.corrupt import Injector
 from ric.imaging import apply_placeholder, make_sample, write_ppm
+from ric.pipeline import STATUS_NAMES, recover
 from ric.quality import coverage, psnr
-from ric.recovery import STATUS_NAMES, recover
 
 W, H, TILE, RESTART = 480, 360, 32, 4
 

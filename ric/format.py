@@ -53,6 +53,13 @@ class ContainerError(Exception):
     """容器整体不可用(如文件头损坏)。"""
 
 
+@dataclass(frozen=True)
+class Gap:
+    """一段无法验证的字节区域。"""
+    off: int
+    length: int
+
+
 def crc32(data: bytes) -> int:
     return binascii.crc32(data) & 0xFFFFFFFF
 

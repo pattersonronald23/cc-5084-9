@@ -1,14 +1,20 @@
-"""容器构建与扫描。
+"""容器构建与扫描兼容层。
 
-扫描是权威来源: 索引只作交叉校验的提示。重同步只在候选块通过
-magic + 头 CRC + 长度边界 + 负载 CRC 全部检查后才接受, 绝不从
-任意相似字节处猜测边界并发布像素。
+字节扫描的实际实现已迁入分层管线的解析层
+(``ric.pipeline.parse_layer.parse_container``), 输出带显式证据类型的
+``ParsedContainer``。本模块保留:
+  * ``build_file`` —— 容器编码构建(编码器/演示脚本使用);
+  * ``scan`` / ``BlockRec`` / ``Gap`` / ``ScanReport`` —— 历史扫描 API,
+    作为解析层之上的兼容适配器, 行为与警告文本保持不变。
 """
 from dataclasses import dataclass, field
 
 from . import format as fmt
-from .format import FormatError
+from .format import Gap
 from .limits import DEFAULT_LIMITS, Limits
+from .pipeline.parse_layer import parse_container
+
+__all__ = ["BlockRec", "Gap", "ScanReport", "build_file", "scan"]
 
 
 @dataclass
@@ -21,12 +27,6 @@ class BlockRec:
     @property
     def payload_off(self) -> int:
         return self.hdr.hdr_off + fmt.BLOCK_HDR_LEN
-
-
-@dataclass
-class Gap:
-    off: int
-    length: int
 
 
 @dataclass
@@ -91,118 +91,16 @@ def build_file(rgb: bytes, width: int, height: int, tile: int,
     return bytes(blob)
 
 
-def _validate_block_at(data: bytes, off: int, limits: Limits):
-    """完整校验 off 处的候选块; 通过则返回 (BlockRec, end), 否则返回 None。"""
-    try:
-        hdr = fmt.parse_block_header(data, off)
-    except FormatError:
-        return None
-    if hdr.pay_len > limits.max_payload:
-        return None
-    end = off + hdr.total_len
-    if end > len(data):
-        return None
-    payload = data[off + fmt.BLOCK_HDR_LEN:end]
-    if fmt.crc32(payload) != hdr.pay_crc:
-        return None
-    return BlockRec(hdr, True, payload=payload), end
-
-
-def _resync(data: bytes, start: int, limits: Limits):
-    """从 start 起寻找下一个能通过全部校验的块, 返回 (BlockRec, end) 或 None。"""
-    pos = start
-    attempts = 0
-    while attempts < limits.max_resync_attempts:
-        cand = data.find(fmt.MAGIC_BLOCK, pos)
-        if cand < 0:
-            return None
-        attempts += 1
-        got = _validate_block_at(data, cand, limits)
-        if got is not None:
-            return got
-        pos = cand + 1
-    return None
-
-
 def scan(data: bytes, limits: Limits = DEFAULT_LIMITS) -> ScanReport:
-    header = fmt.parse_header(data)  # 头部损坏属整体失败, 抛 ContainerError
-    rep = ScanReport(header=header)
-    pos = fmt.HEADER_LEN
-    n = len(data)
-    while pos < n:
-        if len(rep.blocks) >= limits.max_blocks:
-            rep.warnings.append(f"块数量超过上限 {limits.max_blocks}, 扫描中止")
-            break
-        if pos + fmt.BLOCK_HDR_LEN > n:
-            rep.gaps.append(Gap(pos, n - pos))
-            break
-        try:
-            hdr = fmt.parse_block_header(data, pos)
-        except FormatError:
-            got = _resync(data, pos + 1, limits)
-            if got is None:
-                rep.gaps.append(Gap(pos, n - pos))
-                break
-            rec, end = got
-            rep.gaps.append(Gap(pos, rec.hdr.hdr_off - pos))
-            rep.blocks.append(rec)
-            pos = end
-            continue
-        end = pos + hdr.total_len
-        if hdr.pay_len > limits.max_payload or end > n:
-            # 头 CRC 通过说明头完整, 但长度越界/超限: 记录失败块后重同步
-            rep.blocks.append(BlockRec(hdr, False, "负载长度越界或超过上限"))
-            got = _resync(data, pos + 1, limits)
-            if got is None:
-                rep.gaps.append(Gap(pos, n - pos))
-                break
-            rec, end2 = got
-            rep.gaps.append(Gap(pos, rec.hdr.hdr_off - pos))
-            rep.blocks.append(rec)
-            pos = end2
-            continue
-        payload = data[pos + fmt.BLOCK_HDR_LEN:end]
-        if fmt.crc32(payload) != hdr.pay_crc:
-            # 边界/长度可信(头 CRC 通过), 仅负载损坏: 精确跳过本块
-            rep.blocks.append(BlockRec(hdr, False, "负载 CRC 校验失败"))
-        else:
-            rep.blocks.append(BlockRec(hdr, True, payload=payload))
-        pos = end
-
-    if rep.gaps and rep.gaps[-1].off + rep.gaps[-1].length == n:
-        rep.truncated = True
-    for g in rep.gaps:
-        rep.warnings.append(f"无法验证区域: 偏移 {g.off} 起 {g.length} 字节")
-
-    tile_count = header.tiles_x * header.tiles_y
-    found = {b.hdr.block_id for b in rep.ok_blocks()
-             if b.hdr.btype != fmt.TYPE_INDEX and b.hdr.block_id < tile_count}
-    if len(found) < tile_count:
-        rep.warnings.append(f"{tile_count - len(found)} 个数据块缺失或不可验证")
-
-    _cross_check_index(data, rep)
+    """历史扫描入口: 委托解析层并把类型化证据适配为 BlockRec 报告。"""
+    parsed = parse_container(data, limits)
+    rep = ScanReport(header=parsed.header)
+    rep.blocks = [
+        BlockRec(hdr=ev.hdr, ok=ev.verified, error=ev.error, payload=ev.payload)
+        for ev in parsed.evidence
+    ]
+    rep.gaps = list(parsed.gaps)
+    rep.index_entries = parsed.index_entries
+    rep.warnings = list(parsed.warnings)
+    rep.truncated = parsed.truncated
     return rep
-
-
-def _cross_check_index(data: bytes, rep: ScanReport) -> None:
-    idx = next((b for b in rep.blocks
-                if b.ok and b.hdr.btype == fmt.TYPE_INDEX
-                and b.hdr.block_id == fmt.INDEX_BLOCK_ID), None)
-    if idx is None:
-        rep.warnings.append("索引块缺失或损坏, 以顺序扫描结果为准")
-        return
-    try:
-        rep.index_entries = fmt.parse_index(idx.payload)
-    except FormatError as exc:
-        rep.warnings.append(f"索引解析失败({exc}), 以顺序扫描结果为准")
-        return
-    want = {(e[0], e[2], e[3]) for e in rep.index_entries}
-    # 负载 CRC 失败但头 CRC 通过的块, 其边界/长度仍然可信, 参与比对
-    got = {(b.hdr.block_id, b.hdr.hdr_off, b.hdr.total_len)
-           for b in rep.blocks
-           if b.hdr.btype != fmt.TYPE_INDEX
-           and (b.ok or b.error == "负载 CRC 校验失败")}
-    if want != got:
-        rep.warnings.append(
-            f"索引与扫描结果不一致(索引 {len(want)} 项/扫描 {len(got)} 项), "
-            "索引可能损坏或过期, 以扫描为准")
