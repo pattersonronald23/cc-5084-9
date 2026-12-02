@@ -1,0 +1,15 @@
+{
+  "variant": "index_corrupt",
+  "coverage": 1.0,
+  "psnr_valid_only": Infinity,
+  "counts": {
+    "ok": 180
+  },
+  "counts_named": {
+    "有效": 180
+  },
+  "invalid_tiles": {},
+  "warnings": [
+    "索引块缺失或损坏, 以顺序扫描结果为准"
+  ]
+}

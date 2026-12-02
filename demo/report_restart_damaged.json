@@ -1,0 +1,28 @@
+{
+  "variant": "restart_damaged",
+  "coverage": 0.9762962962962963,
+  "psnr_valid_only": Infinity,
+  "counts": {
+    "ok": 176,
+    "corrupt": 1,
+    "untrusted": 3
+  },
+  "counts_named": {
+    "有效": 176,
+    "损坏": 1,
+    "依赖受牵连": 3
+  },
+  "invalid_tiles": {
+    "corrupt": [
+      19
+    ],
+    "untrusted": [
+      20,
+      21,
+      22
+    ]
+  },
+  "warnings": [
+    "1 个数据块缺失或不可验证"
+  ]
+}

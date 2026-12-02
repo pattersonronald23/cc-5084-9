@@ -1,0 +1,27 @@
+{
+  "variant": "missing_block",
+  "coverage": 0.9881481481481481,
+  "psnr_valid_only": Infinity,
+  "counts": {
+    "ok": 178,
+    "missing": 1,
+    "untrusted": 1
+  },
+  "counts_named": {
+    "有效": 178,
+    "缺失": 1,
+    "依赖受牵连": 1
+  },
+  "invalid_tiles": {
+    "missing": [
+      47
+    ],
+    "untrusted": [
+      48
+    ]
+  },
+  "warnings": [
+    "1 个数据块缺失或不可验证",
+    "索引与扫描结果不一致(索引 180 项/扫描 179 项), 索引可能损坏或过期, 以扫描为准"
+  ]
+}

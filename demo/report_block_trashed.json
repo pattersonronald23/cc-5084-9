@@ -1,0 +1,27 @@
+{
+  "variant": "block_trashed",
+  "coverage": 0.9822222222222222,
+  "psnr_valid_only": Infinity,
+  "counts": {
+    "ok": 177,
+    "corrupt": 1,
+    "untrusted": 2
+  },
+  "counts_named": {
+    "有效": 177,
+    "损坏": 1,
+    "依赖受牵连": 2
+  },
+  "invalid_tiles": {
+    "corrupt": [
+      20
+    ],
+    "untrusted": [
+      21,
+      22
+    ]
+  },
+  "warnings": [
+    "1 个数据块缺失或不可验证"
+  ]
+}
